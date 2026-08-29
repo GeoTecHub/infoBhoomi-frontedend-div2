@@ -2,7 +2,27 @@
   <header class="city3d__bar">
     <h2 class="city3d__title">{{ title }}</h2>
     <span class="city3d__status">{{ statusMsg }}</span>
+    <button
+      class="city3d__units-btn"
+      type="button"
+      [class.active]="cadastreUnitMode"
+      (click)="toggleUnitMode()"
+      title="X-ray to cadastral rooms across all loaded buildings"
+    >
+      <i class="bi bi-columns-gap"></i>
+      Unit Mode
+    </button>
     @if (selectedBuildingSuId != null) {
+      <button
+        class="city3d__units-btn"
+        type="button"
+        [class.active]="isExploded"
+        (click)="toggleExplodeView()"
+        title="Explode the selected building's parts"
+      >
+        <i class="bi bi-arrows-angle-expand"></i>
+        Explode View
+      </button>
       <button class="city3d__units-btn" type="button" (click)="openUnitComposition()">
         <i class="bi bi-grid-3x3-gap"></i>
         Units / Compose
@@ -47,6 +67,24 @@
           </li>
         }
       </ul>
+
+      @if (selectedBuildingSuId != null) {
+        <button type="button" class="city3d__section-label city3d__tree-toggle" (click)="toggleObjectTree()">
+          Objects {{ showObjectTree ? '▾' : '▸' }}
+        </button>
+        @if (showObjectTree) {
+          <ul class="city3d__list">
+            @for (obj of selectedBuildingObjects(); track obj.id) {
+              <li (click)="selectTreeObject(obj.id)">
+                <span class="city3d__chip">{{ obj.type }}</span>
+                {{ obj.id }}
+              </li>
+            } @empty {
+              <li class="city3d__muted">No objects loaded for this building yet.</li>
+            }
+          </ul>
+        }
+      }
     </aside>
 
     <!-- Right: three.js scene -->

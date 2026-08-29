@@ -99,7 +99,9 @@ export const QUERY_CATEGORIES: Record<string, QueryCategory> = {
         name: 'Landslide Susceptibility',
         description: 'Identify parcels on steep slopes with risk factors',
         params: [
-          { key: 'slope', label: 'Min Slope', type: 'number', default: 30, unit: '\u00B0' },
+          // Stored slope values top out at 30\u00B0 in this dataset, so a default of 30
+          // with a strict ">" comparison always returned zero results out of the box.
+          { key: 'slope', label: 'Min Slope', type: 'number', default: 15, unit: '\u00B0' },
           {
             key: 'soil',
             label: 'Soil Type',
@@ -162,14 +164,9 @@ export const QUERY_CATEGORIES: Record<string, QueryCategory> = {
             key: 'use_type',
             label: 'Land Use',
             type: 'select',
-            options: [
-              'Residential',
-              'Commercial',
-              'Industrial',
-              'Agricultural',
-              'Mixed Use',
-              'Vacant',
-            ],
+            // Matches the sl_land_type domain actually stored on parcels (settlement
+            // classification). "Vacant" has its own dedicated query below.
+            options: ['Urban', 'Suburban', 'Semi-Urban', 'Rural', 'Agricultural'],
           },
           {
             key: 'min_area',
@@ -338,20 +335,26 @@ export const QUERY_CATEGORIES: Record<string, QueryCategory> = {
       {
         id: 'poor_condition',
         name: 'Poor Condition Buildings',
-        description: 'Buildings with condition = Poor or Very Poor',
+        description: 'Buildings with condition = Poor or Dilapidated',
         params: [
           {
             key: 'condition',
             label: 'Condition',
             type: 'select',
-            options: ['Poor', 'Very Poor', 'Fair'],
+            options: ['Poor', 'Dilapidated', 'Fair'],
           },
         ],
         sql: (p) => `SELECT * FROM buildings\nWHERE condition ILIKE '%${p['condition']}%';`,
         backend: {
           layerIds: [3, 12],
+          // The backend condition domain is EXCELLENT/GOOD/FAIR/POOR/DILAPID —
+          // "Dilapidated" is a friendlier label than the stored token, so map it.
           toConditions: (p) => [
-            { field: 'condition', operator: '%', value: String(p['condition']) },
+            {
+              field: 'condition',
+              operator: '%',
+              value: p['condition'] === 'Dilapidated' ? 'DILAPID' : String(p['condition']),
+            },
           ],
         },
       },
@@ -388,10 +391,17 @@ export const QUERY_CATEGORIES: Record<string, QueryCategory> = {
           },
         ],
         sql: () =>
-          `SELECT p.su_id, a.tax_status, a.assessment_annual_value\nFROM survey_rep p\nJOIN assessment a ON a.su_id = p.su_id\nWHERE a.tax_status = 'overdue';`,
+          `SELECT p.su_id, a.tax_status, a.assessment_annual_value\nFROM survey_rep p\nJOIN assessment a ON a.su_id = p.su_id\nWHERE a.tax_status ILIKE '%overdue%' OR a.tax_status ILIKE '%unpaid%';`,
         backend: {
           layerIds: [1, 6],
-          toConditions: () => [{ field: 'tax_status', operator: '=', value: 'overdue' }],
+          // Buildings store tax_status as lowercase 'overdue'; land parcels store it as
+          // 'Unpaid'/'Paid'/'Exempt'. An exact match on 'overdue' silently missed every
+          // unpaid land parcel, so match both vocabularies case-insensitively.
+          toConditions: () => [
+            { field: 'tax_status', operator: '%', value: 'overdue' },
+            { field: 'tax_status', operator: '%', value: 'unpaid' },
+          ],
+          logic: 'OR',
           // Note: layerIds is overridden at runtime based on layer_type param
         },
       },

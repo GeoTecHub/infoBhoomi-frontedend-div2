@@ -50,11 +50,12 @@ export class ActivityLogComponent {
     { label: 'Line', value: 'survey_rep_history_username' },
     { label: 'Polygon', value: 'survey_rep_history_username' },
     { label: 'Attribute', value: 'history-spartialunit-attrib-username' },
-    { label: 'Buffer', value: 'buffer' },
+    // Buffer and Map with were removed: neither corresponds to any real
+    // feature in the app (no buffer/spatial-analysis tool exists at all;
+    // "Map with" isn't referenced anywhere outside this chip's own label).
     { label: 'Tag', value: 'tag' },
     { label: 'Reminder', value: 'reminder' },
     { label: 'Inquiry', value: 'inquiry' },
-    { label: 'Map with', value: 'map_with' },
     { label: 'Report generation', value: 'report_generation' },
     { label: 'Import', value: 'import' },
     { label: 'Export', value: 'export' },
@@ -65,9 +66,12 @@ export class ActivityLogComponent {
     { label: 'Rights', value: 'sl-rights-activity' },
     { label: 'Mortgages', value: 'la-mortgage-activity' },
     { label: 'Responsibilities', value: 'la-responsibility-activity' },
-    { label: 'Admin_Annotation', value: 'admin-annotation-activity' },
     { label: 'Admin_Restriction', value: 'sl-admin-restrict-activity' },
-    { label: 'Liabilities_and_Rights', value: 'sl-rights-lib-activity' },
+    // Admin_Annotation and Liabilities_and_Rights were removed: both backed
+    // dead pre-unification tables (Admin_Annotation_Model, SL_Rights_
+    // Liabilities_Model) with no equivalent in the current LA_RRR_Model /
+    // Party_Roles_Model schema. Liabilities_and_Rights' "right held by
+    // multiple parties" concept is already covered by the Rights chip.
   ];
 
   // Column names for each action
@@ -108,17 +112,6 @@ export class ActivityLogComponent {
       'date_created',
       'time',
     ],
-    Admin_Annotation: [
-      'su_id',
-      'admin_anno_type',
-      'share',
-      'area',
-      'claiment_pid',
-      'a_a_parties',
-      'time_spec',
-      'date_created',
-      'time',
-    ],
     Admin_Restriction: [
       'su_id',
       'sl_adm_res_type',
@@ -130,26 +123,14 @@ export class ActivityLogComponent {
       'date_created',
       'time',
     ],
-    Liabilities_and_Rights: [
-      'su_id',
-      'sl_right_type',
-      'share',
-      'party',
-      'sl_rl_parties',
-      'time_spec',
-      'date_created',
-      'time',
-    ],
-    Buffer: [
-      'su_id',
-      'sl_right_type',
-      'share',
-      'party',
-      'sl_rl_parties',
-      'time_spec',
-      'date_created',
-      'time',
-    ],
+    'Report generation': ['su_id', 'content', 'date_created', 'time'],
+    Export: ['su_id', 'content', 'date_created', 'time'],
+    Print: ['su_id', 'content', 'date_created', 'time'],
+    'Log in/ Log out': ['content', 'date_created', 'time'],
+    'Feature change/ Delete': ['su_id', 'content', 'date_created', 'time'],
+    Tag: ['su_id', 'tag_type', 'content', 'active_status', 'date_created', 'time'],
+    Reminder: ['su_id', 'reminder_type', 'content', 'date_remind', 'done_status', 'date_created', 'time'],
+    Inquiry: ['su_id', 'inquiry_type', 'content', 'view_status', 'done_status', 'date_created', 'time'],
     // Add more mappings for each action as needed
   };
 
@@ -197,9 +178,15 @@ export class ActivityLogComponent {
           case 'Rights':
           case 'Mortgages':
           case 'Responsibilities':
-          case 'Admin_Annotation':
           case 'Admin_Restriction':
-          case 'Liabilities_and_Rights':
+          case 'Tag':
+          case 'Reminder':
+          case 'Inquiry':
+          case 'Report generation':
+          case 'Export':
+          case 'Print':
+          case 'Log in/ Log out':
+          case 'Feature change/ Delete':
             this.filteredData = await Promise.all(
               res.map(async (item: any) => {
                 item.infobhoomi_id = item.su_id;

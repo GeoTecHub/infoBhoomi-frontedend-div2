@@ -272,8 +272,12 @@
                     </table>
                   } @else {
                     <div class="gqc-no-results">
-                      <mat-icon>search_off</mat-icon>
-                      <span>No features matched the query criteria.</span>
+                      <mat-icon>{{ results()!.orgHasNoData ? 'domain_disabled' : 'search_off' }}</mat-icon>
+                      @if (results()!.orgHasNoData) {
+                        <span>Your organization has no data on this layer yet — nothing to query, not a filter problem.</span>
+                      } @else {
+                        <span>No features matched the query criteria.</span>
+                      }
                     </div>
                   }
                 </div>

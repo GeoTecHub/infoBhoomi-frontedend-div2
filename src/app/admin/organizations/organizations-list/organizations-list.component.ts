@@ -66,8 +66,11 @@ export class OrganizationsListComponent implements OnInit {
   }
 
   getOrganizationsList() {
-    this.apiService.getOrganizationsList().subscribe((res) => {
-      this.organizations_list = res;
+    this.apiService.getOrganizationsList().subscribe((res: any) => {
+      // The endpoint is paginated ({count, next, previous, results}); it was
+      // never unwrapped here, so the table silently rendered zero rows no
+      // matter how many organizations existed.
+      this.organizations_list = res?.results ?? res ?? [];
 
       this.cdr.markForCheck();
     });

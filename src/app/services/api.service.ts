@@ -208,7 +208,13 @@ export class APIsService {
     logic: 'AND' | 'OR',
   ) {
     this.loadFromStorage();
-    return this.http.post<{ count: number; layer_id: number; features: any[] }>(
+    return this.http.post<{
+      count: number;
+      layer_id: number;
+      features: any[];
+      /** true when this org has zero rows on this layer at all, regardless of the filter. */
+      org_has_no_data: boolean;
+    }>(
       `${this.baseUrl}query-parcels/`,
       { layer_id: layerId, conditions, logic },
       { headers: this.h() },
@@ -920,6 +926,23 @@ export class APIsService {
 
   getAssessWardList() {
     return this.http.get(`${this.baseUrl}assess_ward_lst/`, { headers: this.h() });
+  }
+
+  /**
+   * Fire-and-forget event for the Activity Log's Report generation / Export /
+   * Print / Log in-Log out / Feature change-Delete chips. `activityType` must
+   * be one of those five URL segments — each is its own endpoint scoped to
+   * the current user server-side (see spatial_units.py _activity_log_view).
+   */
+  logActivity(
+    activityType: 'report_generation' | 'export' | 'print' | 'login_logout' | 'feature_change_delete',
+    payload: { su_id?: number | string | null; content: string },
+  ): Observable<any> {
+    return this.http.post(
+      `${this.baseUrl}${activityType}/`,
+      { su_id: payload.su_id ?? null, content: payload.content },
+      { headers: this.h() },
+    );
   }
 
   getDistList() {

@@ -140,7 +140,9 @@ export class HomePageComponent implements OnInit, AfterViewInit {
     return new Promise((resolve, reject) => {
       this.apiService.getRecentLogins().subscribe({
         next: (res: any) => {
-          this.logins = res;
+          // Paginated ({count, next, previous, results}) — was assigned unwrapped,
+          // so the Recent Logins table always rendered empty regardless of activity.
+          this.logins = res?.results ?? res ?? [];
           resolve(true);
 
           this.cdr.markForCheck();

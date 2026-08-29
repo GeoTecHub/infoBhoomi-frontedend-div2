@@ -457,6 +457,10 @@ export class HeaderComponent implements OnDestroy, OnInit {
       sessionStorage.removeItem('permissions');
 
       const token = localStorage.getItem('Token');
+      // Log before the token is invalidated below — logActivity needs it valid.
+      this.apiService
+        .logActivity('login_logout', { content: 'Logged out' })
+        .subscribe({ error: () => {} }); // best-effort — never block logout on this
       this.authService.logout(token).subscribe((res) => {
         this.apiService.clearPermissionsCache();
         this.adminService.reset();

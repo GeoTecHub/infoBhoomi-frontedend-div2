@@ -33,6 +33,7 @@ import { DrawService } from '../../../../services/draw.service';
 import { LayerService } from '../../../../services/layer.service';
 import { MapService } from '../../../../services/map.service';
 import { NotificationService } from '../../../../services/notifications.service';
+import { APIsService } from '../../../../services/api.service';
 import { CustomButtonsComponent } from '../../custom-buttons/custom-buttons.component';
 
 type ExportType = 'selectedObjects' | 'layers' | null;
@@ -84,6 +85,7 @@ export class ExportDataComponent implements OnInit, OnDestroy {
     private notificationService: NotificationService,
     private cdr: ChangeDetectorRef,
     private mapService: MapService,
+    private apiService: APIsService,
   ) {}
 
   ngOnInit(): void {
@@ -288,6 +290,11 @@ export class ExportDataComponent implements OnInit, OnDestroy {
 
       this.downloadFile(fileContent, `${this.exportFilename}.${fileExtension}`, mimeType);
       this.notificationService.showSuccess('Data exported successfully!');
+      this.apiService
+        .logActivity('export', {
+          content: `Exported ${clonedAndReprojectedFeatures.length} feature(s) as ${fileExtension.toUpperCase()} (${this.exportFilename}.${fileExtension})`,
+        })
+        .subscribe({ error: () => {} }); // best-effort — never block export on this
       this.dialogRef.close({ success: true });
     } catch (error: any) {
       console.error('Export error:', error);

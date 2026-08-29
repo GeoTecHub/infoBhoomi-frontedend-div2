@@ -16,6 +16,7 @@ import {
   LandParcelReportComponent,
   LandParcelReportData,
 } from '../land-parcel-report/land-parcel-report.component';
+import { APIsService } from '../../../services/api.service';
 
 export interface GenerateReportData {
   type: 'land' | 'building';
@@ -47,6 +48,7 @@ export class GenerateReportComponent {
     @Inject(MAT_DIALOG_DATA) public data: GenerateReportData,
     public dialogRef: MatDialogRef<GenerateReportComponent>,
     private dialog: MatDialog,
+    private apiService: APIsService,
   ) {}
 
   get reportOptions(): ReportOption[] {
@@ -77,6 +79,14 @@ export class GenerateReportComponent {
   openReport(option: ReportOption): void {
     if (!option.available) return;
     this.dialogRef.close();
+
+    const suId = Number(this.data.featureId);
+    this.apiService
+      .logActivity('report_generation', {
+        su_id: Number.isFinite(suId) ? suId : null,
+        content: `Generated ${option.title}`,
+      })
+      .subscribe({ error: () => {} }); // best-effort — never block report generation on this
 
     if (option.id === 'land' && this.data.parcel) {
       this.dialog.open(LandParcelReportComponent, {

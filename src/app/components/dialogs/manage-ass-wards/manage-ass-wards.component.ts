@@ -62,9 +62,10 @@ export class ManageAssWardsComponent implements OnInit {
   }
 
   async getAssWardsList() {
-    this.apiService.getAssessWardList().subscribe((res) => {
-      this.ass_wards_list = res;
-      console.log(res);
+    this.apiService.getAssessWardList().subscribe((res: any) => {
+      // Paginated ({count, next, previous, results}) — the unwrapped object isn't
+      // iterable, so the for-of below threw and the dialog never rendered a list.
+      this.ass_wards_list = res?.results ?? res ?? [];
       for (let item of this.ass_wards_list) {
         item.edit = false;
       }

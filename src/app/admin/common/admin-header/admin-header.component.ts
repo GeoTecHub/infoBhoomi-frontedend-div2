@@ -149,8 +149,11 @@ export class AdminHeaderComponent implements OnInit {
 
   getOrgs() {
     if (this.userType !== 'super_admin') return;
-    this.apiService.getOrganizationsList().subscribe((res) => {
-      this.organizations_list = res;
+    this.apiService.getOrganizationsList().subscribe((res: any) => {
+      // Paginated ({count, next, previous, results}) — assigning it unwrapped meant
+      // `.find(...)` below threw (no such method on a plain object), breaking the
+      // "Select Organization" switcher for every super_admin user.
+      this.organizations_list = res?.results ?? res ?? [];
       this.current_org = this.organizations_list.find(
         (org: any) => org.org_id === this.user_org_id,
       );

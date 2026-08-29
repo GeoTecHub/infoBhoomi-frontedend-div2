@@ -1543,6 +1543,15 @@ export class ToolsComponent implements OnInit, OnDestroy {
       this.notifications.showInfo('Use the Select tool to select features before deleting.');
       return;
     }
+    const selected = this.drawService._selectedFeatures.value;
+    const firstId = selected[0]?.get('feature_Id') ?? selected[0]?.get('su_id') ?? null;
+    const suId = selected.length === 1 && Number.isFinite(Number(firstId)) ? Number(firstId) : null;
+    this.apiService
+      .logActivity('feature_change_delete', {
+        su_id: suId,
+        content: `Deleted ${selected.length} feature(s)`,
+      })
+      .subscribe({ error: () => {} }); // best-effort — never block deletion on this
     this.drawService.deleteFeatures(); // DrawService handles the rest
   }
 

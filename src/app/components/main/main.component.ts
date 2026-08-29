@@ -737,11 +737,18 @@ export class MainComponent implements OnInit, OnDestroy {
   onCity3D(): void {
     qa('Main', 'onCity3D (whole-area viewer)');
     if (this.dialogRef) return;
+    // Non-modal, right-docked so the real side panel (left) stays visible and
+    // interactive — same reasoning as onView3D() below (B3a): a 3D pick
+    // populates that panel, which is useless if the dialog covers it.
     this.dialogRef = this.dialog.open(City3dViewerComponent, {
-      width: '96vw',
-      maxWidth: '1600px',
-      height: '90vh',
+      width: '68vw',
+      maxWidth: '68vw',
+      height: '88vh',
+      position: { right: '8px', top: '6vh' },
+      hasBackdrop: false,
       panelClass: 'city-3d-dialog',
+      autoFocus: false,
+      restoreFocus: false,
     });
     this.dialogRef.afterClosed().subscribe(() => (this.dialogRef = null));
   }

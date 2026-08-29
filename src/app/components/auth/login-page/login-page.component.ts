@@ -63,6 +63,9 @@ export class LoginPageComponent {
 
           this.apiService.loadFromStorage();
           this.loginService.setLoggedIn();
+          this.apiService
+            .logActivity('login_logout', { content: 'Logged in' })
+            .subscribe({ error: () => {} }); // best-effort — never block login on this
 
           const pendingFeatureId = this.featureLinkService.getPendingFeatureId();
           if (pendingFeatureId) {

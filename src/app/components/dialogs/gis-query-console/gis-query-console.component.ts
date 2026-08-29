@@ -19,6 +19,8 @@ interface QueryResult {
   time: string;
   query: string;
   features: QueryFeature[];
+  /** true when this org has zero rows on the queried layer at all, regardless of the filter. */
+  orgHasNoData: boolean;
 }
 
 interface HistoryEntry {
@@ -150,7 +152,13 @@ export class GisQueryConsoleComponent {
           properties: f, // flat dict: {su_id, geojson, area_m2, land_name, ...}
           geometry: f.geojson ?? null,
         }));
-        this.results.set({ count: res.count, time: elapsed, query: q.name, features });
+        this.results.set({
+          count: res.count,
+          time: elapsed,
+          query: q.name,
+          features,
+          orgHasNoData: !!res.org_has_no_data,
+        });
         this.isRunning.set(false);
         this.history.update((prev) => [
           {

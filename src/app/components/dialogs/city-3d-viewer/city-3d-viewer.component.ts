@@ -85,6 +85,18 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
   selectedBuildingSuId: number | null = null;
   selectedBuildingName: string | null = null;
 
+  // ---- Unit Mode (x-ray to cadastral rooms) --------------------------------
+  cadastreUnitMode = false;
+
+  // ---- Explode View (selected building only) -------------------------------
+  isExploded = false;
+  private originalPositions = new Map<string, THREE.Vector3>();
+
+  // ---- Object Tree (left panel) --------------------------------------------
+  /** building su_id -> its raw CityJSON, cached so the tree can list it without a re-fetch. */
+  private cityJsonCache = new Map<number, any>();
+  showObjectTree = false;
+
   @ViewChild('sceneContainer', { static: true })
   sceneContainer!: ElementRef<HTMLDivElement>;
 
@@ -452,6 +464,7 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
         if (cityjson && this.drawBuilding(b, cityjson)) {
           b.loaded = true;
           drawn++;
+          this.cityJsonCache.set(b.su_id, cityjson);
           qa('CityViewer', 'building drawn', { su_id: b.su_id, objects: objCount, vertices: vtxCount });
         } else {
           qaErr('CityViewer', 'building NOT drawn (no cityjson or no meshes)', {
@@ -459,6 +472,7 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
           });
         }
       }
+      if (this.cadastreUnitMode) this.refreshUnitModeMaterials();
       this.loading = false;
       this.statusMsg = drawn > 0 ? `${drawn} building(s) loaded.` : 'No renderable buildings.';
       qa('CityViewer', 'load complete', { requested: this.buildings.length, drawn });
@@ -606,6 +620,9 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
     // building pick → enable Units button; parcel pick → clear it.
     // (unit/layer-12 picks leave the building context as set by the room-pick.)
     if (layerId === 3) {
+      if (this.isExploded && this.selectedBuildingSuId !== suId) {
+        this.collapseSelectedBuilding();
+      }
       this.selectedBuildingSuId = suId;
       this.selectedBuildingName = this.buildings.find((b) => b.su_id === suId)?.name ?? null;
     } else if (layerId === 1) {
@@ -647,12 +664,173 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
         if (b) {
           this.api.load3DData(b.su_id).subscribe((res) => {
             const cj = this.extractCityJson(res);
-            if (cj) this.drawBuilding(b, cj);
+            if (cj) {
+              this.drawBuilding(b, cj);
+              this.cityJsonCache.set(b.su_id, cj);
+              if (this.cadastreUnitMode) this.refreshUnitModeMaterials();
+            }
             this.cdr.markForCheck();
           });
         }
       }
     });
+  }
+
+  // ---------------------------------------------------------------- Unit Mode
+  /**
+   * X-ray view for cadastral unit work: ghosts the building shell so room
+   * meshes (kind==='room', tagged in drawBuilding) are easy to pick, across
+   * every currently loaded building. Mirrors 3D-Cadastre's NinjaViewer
+   * refreshModelMaterials(), adapted to this scene's coarser
+   * building/room mesh tagging (no per-surface wall/roof distinction here).
+   */
+  toggleUnitMode(): void {
+    this.cadastreUnitMode = !this.cadastreUnitMode;
+    this.refreshUnitModeMaterials();
+    this.cdr.markForCheck();
+  }
+
+  private refreshUnitModeMaterials(): void {
+    for (const group of this.buildingGroups.values()) {
+      group.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!(mesh as any).isMesh) return;
+        const kind = mesh.userData?.['kind'];
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        if (!material) return;
+
+        if (this.cadastreUnitMode) {
+          if (!mesh.userData['__unitModeOriginalOpacity']) {
+            mesh.userData['__unitModeOriginalOpacity'] = material.opacity;
+          }
+          material.opacity = kind === 'room' ? 1.0 : 0.12;
+          material.transparent = true;
+        } else {
+          const original = mesh.userData['__unitModeOriginalOpacity'];
+          material.opacity = original != null ? original : material.opacity;
+          delete mesh.userData['__unitModeOriginalOpacity'];
+        }
+        material.needsUpdate = true;
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ Explode View
+  /** Explodes/collapses ONLY the currently selected building's meshes. */
+  toggleExplodeView(): void {
+    if (this.selectedBuildingSuId == null) return;
+    if (this.isExploded) {
+      this.collapseSelectedBuilding();
+    } else {
+      this.explodeSelectedBuilding();
+    }
+    this.cdr.markForCheck();
+  }
+
+  private explodeSelectedBuilding(): void {
+    const group = this.selectedBuildingSuId != null ? this.buildingGroups.get(this.selectedBuildingSuId) : null;
+    if (!group || this.isExploded) return;
+
+    const box = new THREE.Box3().setFromObject(group);
+    const center = box.getCenter(new THREE.Vector3());
+    // scale the explode distance to this building's own size rather than a
+    // fixed constant — buildings sit close together in this multi-building
+    // scene, unlike 3D-Cadastre's single-model view.
+    const baseDistance = Math.max(box.getSize(new THREE.Vector3()).length() * 0.15, 1.5);
+
+    group.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!(mesh as any).isMesh) return;
+
+      if (!this.originalPositions.has(mesh.uuid)) {
+        this.originalPositions.set(mesh.uuid, mesh.position.clone());
+      }
+
+      const meshCenter = new THREE.Vector3();
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.boundingBox?.getCenter(meshCenter);
+      mesh.localToWorld(meshCenter);
+      const direction = meshCenter.sub(center).normalize();
+      if (direction.lengthSq() === 0) direction.set(0, 0, 1);
+
+      const kind = mesh.userData?.['kind'];
+      const distance = kind === 'room' ? baseDistance * 1.5 : baseDistance;
+
+      const target = mesh.position.clone().add(direction.multiplyScalar(distance));
+      this.animateMeshToPosition(mesh, target);
+    });
+
+    this.isExploded = true;
+  }
+
+  private collapseSelectedBuilding(): void {
+    const group = this.selectedBuildingSuId != null ? this.buildingGroups.get(this.selectedBuildingSuId) : null;
+    if (!group) {
+      this.isExploded = false;
+      return;
+    }
+
+    group.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!(mesh as any).isMesh) return;
+      const original = this.originalPositions.get(mesh.uuid);
+      if (original) this.animateMeshToPosition(mesh, original);
+    });
+
+    this.isExploded = false;
+  }
+
+  private animateMeshToPosition(mesh: THREE.Mesh, target: THREE.Vector3): void {
+    const start = mesh.position.clone();
+    const duration = 400;
+    const startTime = performance.now();
+    const step = () => {
+      const elapsed = performance.now() - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      mesh.position.lerpVectors(start, target, eased);
+      if (progress < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // ------------------------------------------------------------- Object Tree
+  toggleObjectTree(): void {
+    this.showObjectTree = !this.showObjectTree;
+    this.cdr.markForCheck();
+  }
+
+  /** Flat, type-grouped list of the selected building's CityJSON objects (rooms + the Building entry). */
+  selectedBuildingObjects(): { id: string; type: string }[] {
+    if (this.selectedBuildingSuId == null) return [];
+    const cityjson = this.cityJsonCache.get(this.selectedBuildingSuId);
+    if (!cityjson?.CityObjects) return [];
+    return Object.entries<any>(cityjson.CityObjects)
+      .map(([id, obj]) => ({ id, type: obj.type || 'Unknown' }))
+      .sort((a, b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
+  }
+
+  /** Highlight the mesh(es) for one object from the tree (a room, or the Building shell itself). */
+  selectTreeObject(objId: string): void {
+    const group = this.selectedBuildingSuId != null ? this.buildingGroups.get(this.selectedBuildingSuId) : null;
+    if (!group) return;
+
+    this.clearBuildingHighlight();
+    let matched = false;
+    group.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!(mesh as any).isMesh) return;
+      const ud = mesh.userData as { kind?: string; roomId?: string | null };
+      const isMatch = ud.kind === 'room' ? ud.roomId === objId : ud.kind === 'building';
+      if (isMatch) {
+        matched = true;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        mat.emissive?.setHex(0x2962ff);
+        if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0.45;
+        mat.needsUpdate = true;
+      }
+    });
+    if (matched) this.highlightedBuildingSuId = this.selectedBuildingSuId;
   }
 
   /** Returns true if at least one mesh was added for this building. */

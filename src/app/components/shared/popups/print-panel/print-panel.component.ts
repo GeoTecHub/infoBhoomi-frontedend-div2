@@ -12,6 +12,7 @@ import { FormsModule } from '@angular/forms';
 import { CustomButtonsComponent } from '../../custom-buttons/custom-buttons.component';
 import { MapService } from '../../../../services/map.service';
 import { NotificationService } from '../../../../services/notifications.service';
+import { APIsService } from '../../../../services/api.service';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,6 +34,7 @@ export class PrintPanelComponent {
   private notify = inject(NotificationService);
   private dialogRef = inject(MatDialogRef<PrintPanelComponent>);
   private platformId = inject(PLATFORM_ID);
+  private apiService = inject(APIsService);
 
   dataSetName: string = 'InfoBhoomi Map Print';
   selectedScale = '1:10000';
@@ -55,6 +57,11 @@ export class PrintPanelComponent {
     }
 
     this.isPrinting = true;
+    this.apiService
+      .logActivity('print', {
+        content: `Printed "${this.dataSetName}" (${this.selectedLayout} ${this.selectedOrientation}, ${this.selectedScale})`,
+      })
+      .subscribe({ error: () => {} }); // best-effort — never block printing on this
 
     // Force OL to render at full size before capturing canvas
     map.once('rendercomplete', () => {
