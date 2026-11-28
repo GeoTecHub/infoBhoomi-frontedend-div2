@@ -174,3 +174,35 @@
 .city3d__tree-toggle:hover {
   color: var(--color-text-primary);
 }
+
+/* P4c right-click menu on the 3D scene */
+.city3d__ctx {
+  position: absolute;
+  z-index: 5;
+  min-width: 220px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border-radius: 8px;
+  background: var(--color-background-l1, #fff);
+  border: 1px solid var(--color-border-d1, #d0d7de);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  font-size: 0.82rem;
+}
+.city3d__ctx li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  color: var(--color-text-primary, #263238);
+}
+.city3d__ctx li:hover { background: rgba(13, 71, 161, 0.08); }
+.city3d__ctx li.city3d__ctx-head {
+  cursor: default;
+  font-size: 0.72rem;
+  color: var(--color-text-secondary, #607d8b);
+  border-bottom: 1px solid var(--color-border-d1, #e0e0e0);
+  padding: 5px 12px 6px;
+}
+.city3d__ctx li.city3d__ctx-head:hover { background: transparent; }

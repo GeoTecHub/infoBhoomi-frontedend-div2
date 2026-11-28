@@ -90,6 +90,22 @@
     <!-- Right: three.js scene -->
     <div class="city3d__scene-wrap">
       <div #sceneContainer class="city3d__scene"></div>
+      @if (ctxMenu; as m) {
+        <ul class="city3d__ctx" [style.left.px]="m.x" [style.top.px]="m.y" (contextmenu)="$event.preventDefault()">
+          <li class="city3d__ctx-head">
+            {{ m.buildingName || ('Building ' + m.buildingSuId) }}
+            @if (m.floorName) { · {{ m.floorName }} }
+          </li>
+          <li (click)="openFloorPlanFromMenu()">
+            <i class="bi bi-grid-1x2"></i>
+            Open 2D floor plan{{ m.floorName ? ' — ' + m.floorName : '' }}
+          </li>
+          <li (click)="openUnitCompositionFromMenu()">
+            <i class="bi bi-grid-3x3-gap"></i>
+            Units / Compose
+          </li>
+        </ul>
+      }
       @if (loading) {
         <div class="city3d__overlay">
           <mat-spinner diameter="36"></mat-spinner>

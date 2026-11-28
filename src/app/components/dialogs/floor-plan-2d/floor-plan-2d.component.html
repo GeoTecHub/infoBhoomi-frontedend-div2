@@ -1,0 +1,202 @@
+<div class="fp">
+  <!-- Header doubles as the drag handle (window is non-modal) -->
+  <header class="fp__bar" cdkDrag cdkDragRootElement=".cdk-overlay-pane">
+    <i class="bi bi-grid-1x2 fp__icon"></i>
+    <h2 class="fp__title">
+      2D Floor Plan
+      <span class="fp__sub">— {{ plan?.building_name || data.buildingName || ('Building ' + data.buildingSuId) }}</span>
+    </h2>
+
+    @if (floors.length) {
+      <div class="fp__floors" (mousedown)="$event.stopPropagation()">
+        <button type="button" class="fp__nav" (click)="setFloor(floorIdx - 1)" [disabled]="floorIdx <= 0" title="Floor below">▼</button>
+        <select [ngModel]="floorIdx" (ngModelChange)="setFloor(+$event)" aria-label="Floor">
+          @for (f of floors; track f.index) {
+            <option [ngValue]="f.index">{{ f.name }}</option>
+          }
+        </select>
+        <button type="button" class="fp__nav" (click)="setFloor(floorIdx + 1)" [disabled]="floorIdx >= floors.length - 1" title="Floor above">▲</button>
+      </div>
+    }
+
+    <span class="fp__status">
+      @if (floor) {
+        {{ rooms.length }} rooms · {{ unassignedOnFloor }} unassigned
+      }
+    </span>
+    <button class="fp__close" type="button" (mousedown)="$event.stopPropagation()" (click)="close()" aria-label="Close">✕</button>
+  </header>
+
+  <div class="fp__body">
+    <!-- Plan -->
+    <div class="fp__plan">
+      @if (loading && !plan) {
+        <div class="fp__overlay"><mat-spinner diameter="34"></mat-spinner><span>Loading floor plan…</span></div>
+      } @else if (errorMsg) {
+        <div class="fp__overlay fp__overlay--err">{{ errorMsg }}</div>
+      } @else {
+        <svg
+          #svgEl
+          class="fp__svg"
+          [attr.viewBox]="viewBox"
+          preserveAspectRatio="xMidYMid meet"
+          (wheel)="onWheel($event)"
+          (mousedown)="onPointerDown($event)"
+          (mousemove)="onPointerMove($event)"
+          (mouseup)="onPointerUp()"
+          (mouseleave)="onPointerUp()"
+        >
+          @for (r of rooms; track r.room_id) {
+            <g
+              class="fp__room"
+              [class.fp__room--locked]="r.unit_su_id == null && r.lsbu_su_id == null"
+              (click)="onRoomClick(r, $event)"
+              (mouseenter)="hoverRoomId = r.room_id"
+              (mouseleave)="hoverRoomId = null"
+            >
+              <title>{{ roomTitle(r) }}</title>
+              <path
+                [attr.d]="r.path"
+                fill-rule="evenodd"
+                [attr.fill]="roomFill(r)"
+                [attr.stroke]="roomStroke(r)"
+                [attr.stroke-width]="roomStrokeWidth(r)"
+              />
+              <text
+                [attr.x]="r.labelX"
+                [attr.y]="r.labelY"
+                [attr.font-size]="r.labelSize"
+                text-anchor="middle"
+                class="fp__label"
+              >
+                <tspan [attr.x]="r.labelX" dy="-0.2em">{{ r.name }}</tspan>
+                @if (r.area_m2 != null) {
+                  <tspan [attr.x]="r.labelX" dy="1.2em" class="fp__label-area">{{ r.area_m2 | number: '1.0-1' }} m²</tspan>
+                }
+              </text>
+            </g>
+          }
+          @if (boxRect; as b) {
+            <rect class="fp__box" [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="b.h"
+                  [attr.stroke-width]="vb.w / 600" />
+          }
+        </svg>
+
+        <div class="fp__legend">
+          <span><i class="sw" style="background:#e3e8ee"></i>unassigned</span>
+          <span><i class="sw" style="background:#ffc107"></i>selected</span>
+          <span><i class="sw" style="background:#81c784"></i>in an apartment</span>
+        </div>
+        <div class="fp__tools">
+          <button type="button" (click)="resetView()" title="Fit the whole floor">Fit</button>
+          <button type="button" (click)="selectAllUnassigned()" [disabled]="!unassignedOnFloor">Select all unassigned</button>
+          @if (selected.size) {
+            <button type="button" (click)="clearSelection()">Clear ({{ selected.size }})</button>
+          }
+        </div>
+        <div class="fp__hint">Click rooms to pick them · Shift-drag to box-select · drag to pan · scroll to zoom</div>
+      }
+    </div>
+
+    <!-- Actions -->
+    <aside class="fp__side">
+      <section class="fp__card">
+        <div class="fp__section-label">Selection</div>
+        @if (selected.size) {
+          <div class="fp__sel">
+            <strong>{{ selected.size }}</strong> room(s) ·
+            <strong>{{ selectedArea | number: '1.0-1' }} m²</strong> ·
+            {{ floor?.name }}
+          </div>
+          <ul class="fp__chips">
+            @for (r of selectedRooms; track r.room_id) {
+              <li>{{ r.name }}</li>
+            }
+          </ul>
+        } @else {
+          <p class="fp__muted">No rooms picked. Click unassigned (grey) rooms on the plan.</p>
+        }
+      </section>
+
+      <section class="fp__card">
+        <div class="fp__tabs">
+          <button type="button" [class.active]="mode === 'new'" (click)="mode = 'new'">New apartment</button>
+          <button type="button" [class.active]="mode === 'existing'" (click)="mode = 'existing'" [disabled]="!apartments.length">
+            Existing ({{ apartments.length }})
+          </button>
+        </div>
+
+        @if (mode === 'new') {
+          <label class="fp__field">
+            <span>Legal space type</span>
+            <select [(ngModel)]="newType">
+              <optgroup label="Private (needs cadastral ID)">
+                @for (t of privateTypes; track t) { <option [value]="t">{{ t }}</option> }
+              </optgroup>
+              <optgroup label="Common property">
+                @for (t of commonTypes; track t) { <option [value]="t">{{ t }}</option> }
+              </optgroup>
+            </select>
+          </label>
+          @if (isNewPrivate) {
+            <label class="fp__field">
+              <span>Cadastral ID <em class="req">*</em></span>
+              <input type="text" [(ngModel)]="newCadastral" placeholder="e.g. APT-1A" />
+            </label>
+          }
+          <label class="fp__field">
+            <span>Label (optional)</span>
+            <input type="text" [(ngModel)]="newName" placeholder="e.g. Apartment 1A" />
+          </label>
+          <div class="fp__autofill">
+            Filled in automatically: floor <strong>{{ floor?.name || '—' }}</strong>,
+            area <strong>{{ selectedArea | number: '1.0-1' }} m²</strong>,
+            rooms <strong>{{ selected.size }}</strong>.
+          </div>
+          <button type="button" class="fp__primary" (click)="createApartment()"
+                  [disabled]="saving || !selected.size || (isNewPrivate && !newCadastral.trim())">
+            {{ saving ? 'Saving…' : 'Create apartment from selected rooms' }}
+          </button>
+        } @else {
+          <label class="fp__field">
+            <span>Add selected rooms to</span>
+            <select [(ngModel)]="targetAptId">
+              <option [ngValue]="null" disabled>Choose an apartment…</option>
+              @for (a of apartments; track a.su_id) {
+                <option [ngValue]="a.su_id">{{ aptLabel(a) }} · {{ floorLabel(a.floor_no) }}</option>
+              }
+            </select>
+          </label>
+          <button type="button" class="fp__primary" (click)="addToApartment()"
+                  [disabled]="saving || !selected.size || targetAptId == null">
+            {{ saving ? 'Saving…' : 'Add selected rooms' }}
+          </button>
+        }
+      </section>
+
+      <section class="fp__card fp__card--grow">
+        <div class="fp__section-label">Apartments in this building</div>
+        <ul class="fp__apts">
+          @for (a of apartments; track a.su_id) {
+            <li [class.active]="activeApt?.su_id === a.su_id" (click)="focusApartment(a)">
+              <i class="sw" [style.background]="aptColor(a.su_id)"></i>
+              <div class="fp__apt-main">
+                <div class="fp__apt-name">{{ aptLabel(a) }}</div>
+                <div class="fp__apt-meta">
+                  {{ a.building_unit_type }} · {{ floorLabel(a.floor_no) }} ·
+                  {{ a.floor_area != null ? (a.floor_area | number: '1.0-1') + ' m²' : 'no area' }} ·
+                  {{ a.rooms.length }} room(s)
+                  @if (aptRoomCountOnFloor(a)) { <span class="fp__here">here</span> }
+                </div>
+              </div>
+              <button type="button" class="fp__link" (click)="$event.stopPropagation(); openInSidePanel(a)"
+                      title="Show this apartment's details in the side panel">Details</button>
+            </li>
+          } @empty {
+            <li class="fp__muted">No apartments yet.</li>
+          }
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>

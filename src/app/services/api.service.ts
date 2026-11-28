@@ -1401,6 +1401,9 @@ export class APIsService {
       cadastral_id: string | null;
       member_room_count: number;
       absorbed_unit_su_ids: number[];
+      /** P4c — auto-filled from the member rooms */
+      floor_no?: number | null;
+      floor_area?: number | null;
     }>(
       `${this.baseUrl}bld-3d/lsbu/compose/`,
       {
@@ -1460,6 +1463,8 @@ export class APIsService {
       building_unit_type: string;
       member_room_count: number;
       absorbed_unit_su_ids: number[];
+      floor_no?: number | null;
+      floor_area?: number | null;
     }>(
       `${this.baseUrl}bld-3d/lsbu/assign/`,
       {
@@ -1467,6 +1472,18 @@ export class APIsService {
         lsbu_su_id: payload.lsbuSuId,
         unit_su_ids: payload.unitSuIds,
       },
+      { headers: this.h() },
+    );
+  }
+
+  /**
+   * P4c — 2D floor plans for an imported 3D building: every floor's rooms as
+   * flat outlines (local metres) with who owns each room, plus the building's
+   * apartments. Feeds the 2D Floor Plan window.
+   */
+  getFloorPlan(buildingSuId: number | string) {
+    return this.http.get<FloorPlanResponse>(
+      `${this.baseUrl}bld-3d/floor-plan/?building_su_id=${buildingSuId}`,
       { headers: this.h() },
     );
   }
@@ -1486,4 +1503,51 @@ export class APIsService {
       { headers: this.h() },
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// P4c — 2D floor plan payload
+// ---------------------------------------------------------------------------
+export interface FloorPlanPolygon {
+  outer: [number, number][];
+  holes: [number, number][][];
+}
+
+export interface FloorPlanRoom {
+  room_id: string;
+  name: string;
+  area_m2: number | null;
+  polygons: FloorPlanPolygon[];
+  /** [x, y, width] — label anchor inside the room and the room's width there (m) */
+  label?: [number, number, number] | null;
+  /** set when the room is still unassigned (pool unit su_id) */
+  unit_su_id: number | null;
+  /** set when the room already belongs to an apartment */
+  lsbu_su_id: number | null;
+}
+
+export interface FloorPlanFloor {
+  index: number;
+  name: string;
+  z_min: number;
+  z_max: number;
+  rooms: FloorPlanRoom[];
+}
+
+export interface FloorPlanApartment {
+  su_id: number;
+  apt_name: string | null;
+  building_unit_type: string | null;
+  cadastral_id: string | null;
+  floor_no: number | null;
+  floor_area: number | null;
+  rooms: string[];
+}
+
+export interface FloorPlanResponse {
+  building_su_id: number;
+  building_name: string | null;
+  floors: FloorPlanFloor[];
+  apartments: FloorPlanApartment[];
+  extent: [number, number, number, number] | null;
 }

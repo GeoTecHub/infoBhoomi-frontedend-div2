@@ -25,6 +25,7 @@ import { NotificationService } from '../../../services/notifications.service';
 import { DrawService, SelectedFeatureInfo } from '../../../services/draw.service';
 import { SidebarControlService } from '../../../services/sidebar-control.service';
 import { UnitCompositionComponent } from '../unit-composition/unit-composition.component';
+import { FloorPlan2dComponent, FloorPlan2dData } from '../floor-plan-2d/floor-plan-2d.component';
 import { qa, qaErr } from '../../../core/qa-log';
 
 const WGS84_A = 6378137.0;
@@ -92,6 +93,21 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
   isExploded = false;
   private originalPositions = new Map<string, THREE.Vector3>();
 
+  // ---- Right-click menu (P4c: open a floor's 2D plan) ----------------------
+  /** Screen position (px, relative to the scene) + what was right-clicked. */
+  ctxMenu: {
+    x: number;
+    y: number;
+    buildingSuId: number;
+    buildingName: string | null;
+    roomId: string | null;
+    roomName: string | null;
+    floorName: string | null;
+    hitZ: number;
+  } | null = null;
+  private rightDown: { x: number; y: number } | null = null;
+  private floorPlanOpen = false;
+
   // ---- Object Tree (left panel) --------------------------------------------
   /** building su_id -> its raw CityJSON, cached so the tree can list it without a re-fetch. */
   private cityJsonCache = new Map<number, any>();
@@ -156,6 +172,8 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.animationId) cancelAnimationFrame(this.animationId);
     this.renderer?.domElement.removeEventListener('click', this.onPick);
+    this.renderer?.domElement.removeEventListener('pointerdown', this.onRightDown);
+    this.renderer?.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer?.dispose();
   }
 
@@ -534,7 +552,110 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
     this.controls.maxPolarAngle = Math.PI;
 
     this.renderer.domElement.addEventListener('click', this.onPick);
+    this.renderer.domElement.addEventListener('pointerdown', this.onRightDown);
+    this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     this.animate();
+  }
+
+  // ---------------------------------------------------------------- right-click → 2D plan
+  /** Remember where a right-press started so a right-drag (pan) doesn't open the menu. */
+  private onRightDown = (event: PointerEvent): void => {
+    if (event.button === 2) this.rightDown = { x: event.clientX, y: event.clientY };
+    else if (this.ctxMenu) this.closeContextMenu();
+  };
+
+  private onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    const start = this.rightDown;
+    this.rightDown = null;
+    if (start && Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) > 5) return; // was a pan
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const hits = this.raycaster.intersectObjects(this.scene.children, true);
+    const hit = hits.find((h) => {
+      const ud = (h.object as THREE.Mesh).userData;
+      return ud?.['su_id'] != null && ud?.['layerId'] === 3;
+    });
+    if (!hit) {
+      this.closeContextMenu();
+      return;
+    }
+    const ud = (hit.object as THREE.Mesh).userData as { su_id: number; roomId?: string | null };
+    const cj = this.cityJsonCache.get(ud.su_id);
+    const roomAttrs = ud.roomId ? cj?.CityObjects?.[ud.roomId]?.attributes : null;
+
+    // select the building too, so the side panel follows the right-click
+    this.highlightBuilding(ud.su_id);
+    if (this.selectedSuId !== ud.su_id) this.selectBySuId(ud.su_id, 3);
+
+    this.ctxMenu = {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+      buildingSuId: ud.su_id,
+      buildingName: this.buildings.find((b) => b.su_id === ud.su_id)?.name ?? null,
+      roomId: ud.roomId ?? null,
+      roomName: roomAttrs?.name ?? null,
+      floorName: roomAttrs?.floor ?? null,
+      hitZ: hit.point.z,
+    };
+    qa('CityViewer', 'context menu', this.ctxMenu);
+    this.cdr.markForCheck();
+  };
+
+  closeContextMenu(): void {
+    if (!this.ctxMenu) return;
+    this.ctxMenu = null;
+    this.cdr.markForCheck();
+  }
+
+  /**
+   * Open the 2D Floor Plan window for the right-clicked floor. It is a
+   * separate, non-modal window: the side panel stays live beside it, and on
+   * close the building's 3D model is refreshed if anything was saved.
+   */
+  openFloorPlanFromMenu(): void {
+    const m = this.ctxMenu;
+    this.closeContextMenu();
+    if (!m || this.floorPlanOpen) {
+      if (this.floorPlanOpen) this.notify.showInfo('The 2D floor plan window is already open.');
+      return;
+    }
+    const data: FloorPlan2dData = {
+      buildingSuId: m.buildingSuId,
+      buildingName: m.buildingName,
+      roomId: m.roomId, // reliable even when the building is exploded
+      hitZ: this.isExploded ? null : m.hitZ,
+    };
+    qa('CityViewer', 'open 2D floor plan', data);
+    this.floorPlanOpen = true;
+    const ref = this.dialog.open(FloorPlan2dComponent, {
+      width: '1100px',
+      maxWidth: '96vw',
+      height: '80vh',
+      position: { top: '8vh' },
+      hasBackdrop: false,
+      panelClass: 'floor-plan-2d-dialog',
+      autoFocus: false,
+      restoreFocus: false,
+      data,
+    });
+    ref.afterClosed().subscribe((changed) => {
+      this.floorPlanOpen = false;
+      if (changed) this.reloadBuildingModel(m.buildingSuId);
+    });
+  }
+
+  /** "Units / Compose" from the right-click menu. */
+  openUnitCompositionFromMenu(): void {
+    const m = this.ctxMenu;
+    this.closeContextMenu();
+    if (!m) return;
+    this.selectedBuildingSuId = m.buildingSuId;
+    this.selectedBuildingName = m.buildingName;
+    this.openUnitComposition();
   }
 
   /**
@@ -660,19 +781,23 @@ export class City3dViewerComponent implements AfterViewInit, OnDestroy {
       if (changed) {
         this.notify.showSuccess('Composition saved.');
         // re-fetch this building's model so the merged LSBU shows
-        const b = this.buildings.find((x) => x.su_id === this.selectedBuildingSuId);
-        if (b) {
-          this.api.load3DData(b.su_id).subscribe((res) => {
-            const cj = this.extractCityJson(res);
-            if (cj) {
-              this.drawBuilding(b, cj);
-              this.cityJsonCache.set(b.su_id, cj);
-              if (this.cadastreUnitMode) this.refreshUnitModeMaterials();
-            }
-            this.cdr.markForCheck();
-          });
-        }
+        if (this.selectedBuildingSuId != null) this.reloadBuildingModel(this.selectedBuildingSuId);
       }
+    });
+  }
+
+  /** Re-fetch one building's CityJSON and redraw it (after a composition change). */
+  private reloadBuildingModel(buildingSuId: number): void {
+    const b = this.buildings.find((x) => x.su_id === buildingSuId);
+    if (!b) return;
+    this.api.load3DData(b.su_id).subscribe((res) => {
+      const cj = this.extractCityJson(res);
+      if (cj) {
+        this.drawBuilding(b, cj);
+        this.cityJsonCache.set(b.su_id, cj);
+        if (this.cadastreUnitMode) this.refreshUnitModeMaterials();
+      }
+      this.cdr.markForCheck();
     });
   }
 
